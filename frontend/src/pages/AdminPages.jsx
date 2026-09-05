@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BarChart3, FileText, LogOut, Mail, Menu, Plus, Settings, ShieldCheck, Sparkles, Users, X } from 'lucide-react';
+import { BarChart3, Check, CheckCircle2, FileText, LogOut, Mail, Menu, Plus, Settings, ShieldCheck, Sparkles, Users, X } from 'lucide-react';
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { get, send } from '../services/api';
 import { Loading, Notice } from '../components/States';
+import { cleanMapInput, resolveMapEmbedUrl, getGoogleMapsExternalUrl } from '../utils/mapUtils';
 
 function AdminToast({ message, error, close }) {
   useEffect(() => {
@@ -15,7 +16,14 @@ function AdminToast({ message, error, close }) {
   return <div className={`fixed right-4 top-4 z-[70] flex max-w-xs items-start gap-2 rounded-xl border px-3 py-2.5 shadow-[0_12px_28px_rgba(15,23,42,.18)] backdrop-blur ${error ? 'border-red-200 bg-red-50/95 text-red-900' : 'border-green-200 bg-white/95 text-[#002b5b]'}`} role="status"><span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${error ? 'bg-red-500' : 'bg-green'}`} /><div className="flex-1"><p className="text-xs font-bold">{error ? 'Action needs attention' : 'Update complete'}</p><p className="mt-0.5 text-xs leading-4">{message}</p></div><button className="rounded-md px-1 text-base leading-none opacity-60 hover:bg-black/5 hover:opacity-100" aria-label="Close notification" onClick={close}>×</button></div>;
 }
 
-const menu = [['/admin/dashboard', BarChart3, 'Dashboard'], ['/admin/services', Users, 'Services'], ['/admin/content/home', FileText, 'Home content'], ['/admin/content/about', FileText, 'About'], ['/admin/messages', Mail, 'Messages'], ['/admin/settings', Settings, 'Site settings']];
+const menu = [
+  ['/admin/dashboard', BarChart3, 'Dashboard'],
+  ['/admin/services', Users, 'Services'],
+  ['/admin/content/home', FileText, 'Home content'],
+  ['/admin/content/about', FileText, 'About'],
+  ['/admin/messages', Mail, 'Messages'],
+  ['/admin/settings', Settings, 'Site settings']
+];
 const messageFor = (error, fallback) => {
   const response = error.response?.data;
   const fieldErrors = response?.errors?.fieldErrors;
@@ -301,28 +309,304 @@ function Recent({ title, items = [], field }) { return <section className="round
 
 const serviceBlank = { title: '', slug: '', shortDescription: '', description: '', imageUrl: '', status: 'draft' }; const projectBlank = { title: '', slug: '', description: '', imageUrl: '', location: '', date: '', status: 'draft' };
 export function ManageContent({ type }) {
-  const config = { label: type === 'services' ? 'Services' : 'Projects', endpoint: type === 'services' ? '/services' : '/projects' };
+  const baseEndpoint = type === 'services' ? '/services' : '/projects';
+  const config = { label: type === 'services' ? 'Services' : 'Projects', endpoint: baseEndpoint };
   const blank = { title: '', shortDescription: '', description: '', imageUrl: '', status: 'draft' };
-  const { data: items, error, load } = useRequest(config.endpoint);
-  const [editing, setEditing] = useState(null); const [notice, setNotice] = useState(''); const [saving, setSaving] = useState(false); const [deleteCandidate, setDeleteCandidate] = useState(null);
-  const isError = notice.includes('Unable') || notice.includes('check') || notice.includes('image');
-  if (error) return <RequestState error={error} retry={load} />; if (!items) return <Loading />;
-  const selectImage = (event) => { const image = event.target.files?.[0]; if (!image) return; if (!['image/png', 'image/jpeg', 'image/webp'].includes(image.type) || image.size > 800 * 1024) { setNotice('Choose a PNG, JPEG, or WebP image smaller than 800 KB.'); event.target.value = ''; return; } const reader = new FileReader(); reader.onload = () => setEditing((current) => ({ ...current, imageUrl: reader.result })); reader.readAsDataURL(image); };
-  const remove = async (item) => { try { await send('delete', `${config.endpoint}/${item._id}`); setNotice(`Deleted “${item.title}”. It is no longer shown on the website.`); load(); } catch (requestError) { setNotice(messageFor(requestError, 'Unable to delete this item.')); } finally { setDeleteCandidate(null); } };
-  const save = async (event) => { event.preventDefault(); const action = editing._id ? 'updated' : 'created'; setSaving(true); try { await send(editing._id ? 'put' : 'post', `${config.endpoint}${editing._id ? `/${editing._id}` : ''}`, editing); setEditing(null); setNotice(`Service “${editing.title}” was ${action} and saved successfully.`); load(); } catch (requestError) { setNotice(messageFor(requestError, 'Please check the form.')); } finally { setSaving(false); } };
+  const { data: items, error, load } = useRequest(`${baseEndpoint}?manage=true`);
+  const [editing, setEditing] = useState(null);
+  const [notice, setNotice] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [deleteCandidate, setDeleteCandidate] = useState(null);
+
+  const isError = notice.includes('Unable') || notice.includes('check') || notice.includes('image') || notice.includes('required') || notice.includes('Please');
+  if (error) return <RequestState error={error} retry={load} />;
+  if (!items) return <Loading />;
+
+  const selectImage = (event) => {
+    const image = event.target.files?.[0];
+    if (!image) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(image.type) || image.size > 800 * 1024) {
+      setNotice('Choose a PNG, JPEG, or WebP image smaller than 800 KB.');
+      event.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setEditing((current) => ({ ...current, imageUrl: reader.result }));
+    reader.readAsDataURL(image);
+  };
+
+  const remove = async (item) => {
+    try {
+      await send('delete', `${config.endpoint}/${item._id}`);
+      setNotice(`Deleted “${item.title}”. It is no longer shown on the website.`);
+      load();
+    } catch (requestError) {
+      setNotice(messageFor(requestError, 'Unable to delete this item.'));
+    } finally {
+      setDeleteCandidate(null);
+    }
+  };
+
+  const save = async (event) => {
+    event.preventDefault();
+    if (!editing.title?.trim()) {
+      setNotice('Please enter the service title (all fields are required).');
+      return;
+    }
+    if (editing.title.trim().length < 2) {
+      setNotice('Service title must be at least 2 characters.');
+      return;
+    }
+    if (!editing.shortDescription?.trim()) {
+      setNotice('Please enter a short description (all fields are required).');
+      return;
+    }
+    if (editing.shortDescription.trim().length < 10) {
+      setNotice('Short description must be at least 10 characters.');
+      return;
+    }
+    if (!editing.description?.trim()) {
+      setNotice('Please enter the full description (all fields are required).');
+      return;
+    }
+    if (editing.description.trim().length < 20) {
+      setNotice('Full description must be at least 20 characters.');
+      return;
+    }
+    if (!editing.imageUrl?.trim()) {
+      setNotice('Please provide a service image (upload a file or paste a URL - all fields are required).');
+      return;
+    }
+    if (!editing.status) {
+      setNotice('Please select a publishing status.');
+      return;
+    }
+
+    const action = editing._id ? 'updated' : 'created';
+    setSaving(true);
+    try {
+      const payload = {
+        title: editing.title.trim(),
+        shortDescription: editing.shortDescription.trim(),
+        description: editing.description.trim(),
+        imageUrl: editing.imageUrl.trim(),
+        status: editing.status,
+      };
+      await send(editing._id ? 'put' : 'post', `${config.endpoint}${editing._id ? `/${editing._id}` : ''}`, payload);
+      setEditing(null);
+      setNotice(`Service “${payload.title}” was ${action} successfully (${payload.status === 'published' ? 'Published live on website' : 'Saved as draft, hidden from public site'}).`);
+      load();
+    } catch (requestError) {
+      setNotice(messageFor(requestError, 'Please check the form. All fields must be filled.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return <>
     <AdminToast message={notice} error={isError} close={() => setNotice('')} />
-    <div className="flex justify-between"><h1 className="text-2xl font-extrabold">{config.label}</h1><button className="btn btn-primary" onClick={() => setEditing({ ...blank })}><Plus size={17} />Add</button></div>
-    <div className="mt-6 overflow-hidden rounded-xl bg-white shadow-sm"><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr><th className="p-4">Title</th><th className="p-4">Status</th><th className="p-4">Actions</th></tr></thead><tbody>{items.map((item) => <tr className="border-t" key={item._id}><td className="p-4 font-semibold">{item.title}</td><td className="p-4">{item.status}</td><td className="p-4"><button className="mr-3 font-bold text-green" onClick={() => setEditing({ ...item })}>Edit</button><button className="font-bold text-red-700" onClick={() => setDeleteCandidate(item)}>Delete</button></td></tr>)}</tbody></table></div>
-    {editing && <Modal title={editing._id ? 'Edit service' : 'Add service'} close={() => setEditing(null)}><form className="space-y-4" onSubmit={save}>
-      <label className="label block">Service title<input className="field" required value={editing.title} onChange={(event) => setEditing({ ...editing, title: event.target.value })} /></label>
-      <label className="label block">Short description <span className="font-normal text-muted">(shown on the service card)</span><textarea className="field" required rows="3" value={editing.shortDescription} onChange={(event) => setEditing({ ...editing, shortDescription: event.target.value })} /></label>
-      <label className="label block">Full description <span className="font-normal text-muted">(shown on the service page)</span><textarea className="field" required rows="6" value={editing.description} onChange={(event) => setEditing({ ...editing, description: event.target.value })} /></label>
-      <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4"><p className="text-sm font-bold text-ink">Service image</p><p className="mt-1 text-xs text-muted">Choose a PNG, JPEG, or WebP image from your laptop (maximum 800 KB).</p><input className="mt-3 block w-full text-sm text-muted file:mr-4 file:rounded-lg file:border-0 file:bg-navy file:px-4 file:py-2 file:text-sm file:font-bold file:text-white hover:file:bg-[#123755]" type="file" accept="image/png,image/jpeg,image/webp" onChange={selectImage} />{editing.imageUrl && <div className="mt-4"><img className="h-36 w-full rounded-lg object-cover" src={editing.imageUrl} alt="Selected service preview" /><button className="mt-2 text-sm font-bold text-red-700" type="button" onClick={() => setEditing({ ...editing, imageUrl: '' })}>Remove image</button></div>}</div>
-      <label className="label block">Status<select className="field" value={editing.status} onChange={(event) => setEditing({ ...editing, status: event.target.value })}><option value="draft">Draft</option><option value="published">Published</option></select></label>
-      <button className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save service'}</button>
-    </form></Modal>}
-    {deleteCandidate && <Modal title="Delete service" close={() => setDeleteCandidate(null)}><p className="text-sm leading-6 text-muted">You are about to permanently delete <b className="text-ink">“{deleteCandidate.title}”</b>. This cannot be undone.</p><div className="mt-6 flex justify-end gap-3"><button className="btn border border-slate-300 bg-white text-ink" onClick={() => setDeleteCandidate(null)}>Keep service</button><button className="btn bg-red-700 text-white hover:bg-red-800" onClick={() => remove(deleteCandidate)}>Delete service</button></div></Modal>}
+    <div className="flex justify-between items-center">
+      <div>
+        <h1 className="text-2xl font-extrabold">{config.label}</h1>
+        <p className="mt-1 text-sm text-muted">Create and manage services. Only published services appear on the public website.</p>
+      </div>
+      <button className="btn btn-primary" onClick={() => setEditing({ ...blank })}>
+        <Plus size={17} />Add service
+      </button>
+    </div>
+
+    <div className="mt-6 overflow-hidden rounded-xl border border-[#c4c6ce] bg-white shadow-sm">
+      <table className="w-full text-left text-sm">
+        <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
+          <tr>
+            <th className="p-4">Service</th>
+            <th className="p-4">Short Description</th>
+            <th className="p-4">Public Status</th>
+            <th className="p-4 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {items.map((item) => (
+            <tr className="hover:bg-slate-50/60 transition" key={item._id}>
+              <td className="p-4">
+                <div className="flex items-center gap-3">
+                  {item.imageUrl ? (
+                    <img className="h-12 w-12 rounded-lg object-cover border border-slate-200" src={item.imageUrl} alt="" />
+                  ) : (
+                    <div className="h-12 w-12 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-xs text-slate-400">No img</div>
+                  )}
+                  <div>
+                    <p className="font-bold text-ink">{item.title}</p>
+                    <p className="text-xs text-slate-400">/services/{item.slug || '...'}</p>
+                  </div>
+                </div>
+              </td>
+              <td className="p-4 max-w-xs truncate text-xs text-slate-600">
+                {item.shortDescription}
+              </td>
+              <td className="p-4">
+                {item.status === 'published' ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 border border-emerald-200">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500"></span>
+                    Published (Visible on site)
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700 border border-amber-200">
+                    <span className="h-2 w-2 rounded-full bg-amber-500"></span>
+                    Draft (Hidden from site)
+                  </span>
+                )}
+              </td>
+              <td className="p-4 text-right">
+                <button className="mr-3 font-bold text-green hover:underline" onClick={() => setEditing({ ...item })}>Edit</button>
+                <button className="font-bold text-red-700 hover:underline" onClick={() => setDeleteCandidate(item)}>Delete</button>
+              </td>
+            </tr>
+          ))}
+          {items.length === 0 && (
+            <tr>
+              <td colSpan="4" className="p-8 text-center text-muted">
+                No services added yet. Click &ldquo;Add service&rdquo; above to create one.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+
+    {editing && (
+      <Modal title={editing._id ? 'Edit service' : 'Add service'} close={() => setEditing(null)}>
+        <form className="space-y-4" onSubmit={save}>
+          <p className="text-xs text-slate-500 pb-1 border-b border-slate-100">
+            <span className="text-red-500 font-bold">*</span> All fields are required and must be filled before saving.
+          </p>
+
+          <label className="label block">
+            Service title <span className="text-red-500 font-bold">*</span>
+            <input
+              className="field mt-1"
+              required
+              minLength={2}
+              maxLength={120}
+              placeholder="e.g. Education support"
+              value={editing.title}
+              onChange={(event) => setEditing({ ...editing, title: event.target.value })}
+            />
+          </label>
+
+          <label className="label block">
+            Short description <span className="text-red-500 font-bold">*</span> <span className="font-normal text-muted">(shown on service cards, min 10 chars)</span>
+            <textarea
+              className="field mt-1"
+              required
+              minLength={10}
+              maxLength={280}
+              rows="3"
+              placeholder="Brief summary of what this service provides..."
+              value={editing.shortDescription}
+              onChange={(event) => setEditing({ ...editing, shortDescription: event.target.value })}
+            />
+          </label>
+
+          <label className="label block">
+            Full description <span className="text-red-500 font-bold">*</span> <span className="font-normal text-muted">(shown on the service page, min 20 chars)</span>
+            <textarea
+              className="field mt-1"
+              required
+              minLength={20}
+              maxLength={10000}
+              rows="5"
+              placeholder="Full details, scope, and impact of the service..."
+              value={editing.description}
+              onChange={(event) => setEditing({ ...editing, description: event.target.value })}
+            />
+          </label>
+
+          {/* Service image section with file upload AND URL paste */}
+          <div className={`rounded-xl border p-4 transition ${!editing.imageUrl ? 'border-amber-300 bg-amber-50/30' : 'border-[#c4c6ce] bg-white'}`}>
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-bold text-ink">
+                Service photo <span className="text-red-500 font-bold">*</span>
+              </p>
+              <span className={`text-xs font-semibold ${editing.imageUrl ? 'text-emerald-700' : 'text-amber-700'}`}>
+                {editing.imageUrl ? '✓ Photo selected' : 'Required — photo missing'}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-muted">Upload a photo from your laptop (PNG, JPEG, WebP up to 800 KB) or paste an image URL below.</p>
+            
+            <input
+              className="mt-3 block w-full text-sm text-muted file:mr-4 file:rounded-lg file:border-0 file:bg-navy file:px-4 file:py-2 file:text-sm file:font-bold file:text-white hover:file:bg-[#123755]"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={selectImage}
+            />
+
+            <div className="mt-3">
+              <label className="text-xs font-semibold text-slate-700 block">Or paste image URL:</label>
+              <input
+                className="field mt-1 text-xs"
+                type="url"
+                placeholder="https://images.unsplash.com/photo-..."
+                value={editing.imageUrl?.startsWith('data:') ? '' : editing.imageUrl || ''}
+                onChange={(e) => setEditing({ ...editing, imageUrl: e.target.value })}
+              />
+            </div>
+
+            {editing.imageUrl && (
+              <div className="mt-4">
+                <img className="h-36 w-full rounded-lg object-cover border border-slate-200" src={editing.imageUrl} alt="Selected service preview" />
+                <button className="mt-2 text-sm font-bold text-red-700 hover:underline" type="button" onClick={() => setEditing({ ...editing, imageUrl: '' })}>
+                  Remove photo
+                </button>
+              </div>
+            )}
+          </div>
+
+          <label className="label block">
+            Publishing status <span className="text-red-500 font-bold">*</span>
+            <select
+              className="field mt-1"
+              required
+              value={editing.status}
+              onChange={(event) => setEditing({ ...editing, status: event.target.value })}
+            >
+              <option value="draft">Draft (hidden from public website)</option>
+              <option value="published">Published (visible on public website)</option>
+            </select>
+            <p className={`mt-2 rounded-lg p-2.5 text-xs ${editing.status === 'published' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}`}>
+              {editing.status === 'published'
+                ? '🟢 Published: This service will appear outside on the public Services page and the Home page.'
+                : '🟠 Draft: This service will NOT appear outside on the public Services page. It stays private in your dashboard until published.'}
+            </p>
+          </label>
+
+          <div className="pt-2 flex justify-end gap-3">
+            <button type="button" className="btn border border-slate-300 bg-white text-ink" onClick={() => setEditing(null)}>
+              Cancel
+            </button>
+            <button className="btn btn-primary" disabled={saving}>
+              {saving ? 'Saving…' : (editing._id ? 'Update service' : 'Save service')}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    )}
+
+    {deleteCandidate && (
+      <Modal title="Delete service" close={() => setDeleteCandidate(null)}>
+        <p className="text-sm leading-6 text-muted">
+          You are about to permanently delete <b className="text-ink">“{deleteCandidate.title}”</b>. This cannot be undone.
+        </p>
+        <div className="mt-6 flex justify-end gap-3">
+          <button className="btn border border-slate-300 bg-white text-ink" onClick={() => setDeleteCandidate(null)}>
+            Keep service
+          </button>
+          <button className="btn bg-red-700 text-white hover:bg-red-800" onClick={() => remove(deleteCandidate)}>
+            Delete service
+          </button>
+        </div>
+      </Modal>
+    )}
   </>;
 }
 function Modal({ title, children, close }) { return <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 p-5"><div className="mx-auto my-10 max-w-xl rounded-xl bg-white p-6"><div className="mb-5 flex justify-between"><h2 className="text-xl font-bold">{title}</h2><button onClick={close}><X /></button></div>{children}</div></div>; }
@@ -358,10 +642,11 @@ export function Messages() {
   if (error) return <RequestState error={error} retry={load} />;
   if (!items) return <Loading />;
 
-  const markRead = async (item) => {
+  const markRead = async (item, targetStatus = true) => {
     try {
-      await send('patch', `/contact/${item._id}/read`);
-      setToast('Marked as read.');
+      await send('patch', `/contact/${item._id}/read`, { isRead: targetStatus });
+      setToast(targetStatus ? 'Marked as read.' : 'Marked as unread.');
+      setSelected((prev) => (prev?._id === item._id ? { ...prev, isRead: targetStatus } : prev));
       load();
     } catch { setToast('Unable to update message.'); }
   };
@@ -406,13 +691,22 @@ export function Messages() {
                 selected?._id === item._id
                   ? 'border-[#002b5b] bg-[#002b5b]/5 shadow-sm ring-2 ring-[#002b5b]/20'
                   : item.isRead
-                  ? 'border-slate-200 bg-white opacity-70'
+                  ? 'border-slate-200 bg-slate-50/80 text-slate-600'
                   : 'border-slate-200 bg-white font-semibold shadow-sm'
               }`}
             >
               <div className="flex items-start justify-between gap-2">
-                <p className="truncate text-sm font-bold text-[#000f22]">{item.subject}</p>
-                {!item.isRead && <span className="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-[#002b5b]" />}
+                <p className={`truncate text-sm ${item.isRead ? 'font-medium text-slate-700' : 'font-bold text-[#000f22]'}`}>{item.subject}</p>
+                {item.isRead ? (
+                  <span className="shrink-0 rounded-full bg-slate-200/70 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                    Read
+                  </span>
+                ) : (
+                  <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-600"></span>
+                    New
+                  </span>
+                )}
               </div>
               <p className="mt-1 truncate text-xs text-muted">{item.name} · {item.email}</p>
               <p className="mt-1.5 line-clamp-2 text-xs text-slate-500">{item.message}</p>
@@ -425,7 +719,18 @@ export function Messages() {
           <div ref={detailRef} className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 className="text-lg font-bold text-[#000f22]">{selected.subject}</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-lg font-bold text-[#000f22]">{selected.subject}</h2>
+                  {selected.isRead ? (
+                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                      Read
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 border border-emerald-200">
+                      Unread
+                    </span>
+                  )}
+                </div>
                 <p className="mt-1 text-sm text-muted">
                   From <span className="font-semibold text-[#000f22]">{selected.name}</span> · <a href={`mailto:${selected.email}`} className="text-[#002b5b] underline">{selected.email}</a>
                   {selected.phone && <span className="ml-2">· {selected.phone}</span>}
@@ -436,7 +741,7 @@ export function Messages() {
               </button>
             </div>
 
-            <div className="mt-5 rounded-xl bg-slate-50 p-4 text-sm leading-7 whitespace-pre-wrap">{selected.message}</div>
+            <div className="mt-5 rounded-xl bg-slate-50 p-4 text-sm leading-7 whitespace-pre-wrap border border-slate-100">{selected.message}</div>
 
             <div className="mt-5 flex flex-wrap gap-3">
               <a
@@ -445,12 +750,22 @@ export function Messages() {
               >
                 <Mail size={16} /> Reply via Email
               </a>
-              {!selected.isRead && (
+              {selected.isRead ? (
                 <button
                   type="button"
-                  className="btn border border-slate-300 bg-white text-ink"
-                  onClick={() => { markRead(selected); setSelected({ ...selected, isRead: true }); }}
+                  className="btn border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 inline-flex items-center gap-2"
+                  onClick={() => markRead(selected, false)}
                 >
+                  <CheckCircle2 size={16} className="text-green" />
+                  Read (Mark as Unread)
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn border border-[#002b5b] bg-[#002b5b] text-white hover:bg-[#0a2540] inline-flex items-center gap-2 font-bold"
+                  onClick={() => markRead(selected, true)}
+                >
+                  <Check size={16} />
                   Mark as Read
                 </button>
               )}
@@ -526,6 +841,19 @@ function HomeContentEditor({ content }) {
     reader.readAsDataURL(image);
   };
 
+  const selectCommitmentImage = (event) => {
+    const image = event.target.files?.[0];
+    if (!image) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(image.type) || image.size > 800 * 1024) {
+      setNotice('Choose a PNG, JPEG, or WebP photo smaller than 800 KB.');
+      event.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => update('commitmentImageUrl', reader.result);
+    reader.readAsDataURL(image);
+  };
+
   const save = async () => {
     setSaving(true);
     try {
@@ -538,74 +866,85 @@ function HomeContentEditor({ content }) {
     }
   };
 
-  const textFields = [
+  const primaryFields = [
     ['heroTitle', 'Hero heading', 'textarea'],
-    ['heroDescription', 'Hero description', 'textarea'],
-    ['primaryCta', 'Primary button text', 'text'],
-    ['primaryLink', 'Primary button link', 'text'],
-    ['secondaryCta', 'Secondary button text', 'text'],
-    ['secondaryLink', 'Secondary button link', 'text'],
-    ['programsTitle', 'Services section heading', 'text'],
-    ['programsDescription', 'Services section description', 'textarea'],
   ];
 
   return (
     <>
       <h1 className="text-2xl font-extrabold">Home content</h1>
-      <p className="mt-2 text-sm text-muted">Update homepage text, hero image, and links shown on the public website.</p>
+      <p className="mt-2 text-sm text-muted">Update homepage text, photos, and links shown on the public website.</p>
 
       <div className="mt-6 max-w-3xl space-y-5">
-        {/* Hero image upload */}
-        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5">
-          <p className="text-sm font-bold text-ink">Hero image (main photo)</p>
-          <p className="mt-1 text-xs text-muted">Upload a PNG, JPEG, or WebP photo (max 800 KB). This is the large background image shown at the top of the home page.</p>
-          <input
-            className="mt-3 block w-full text-sm text-muted file:mr-4 file:rounded-lg file:border-0 file:bg-navy file:px-4 file:py-2 file:text-sm file:font-bold file:text-white hover:file:bg-[#123755]"
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            onChange={selectHeroImage}
-          />
-          {value.heroImageUrl && (
-            <div className="mt-4">
-              <img
-                className="h-40 w-full rounded-lg object-cover shadow-sm"
-                src={value.heroImageUrl}
-                alt="Hero preview"
-              />
-              <div className="mt-2 flex items-center gap-4">
-                <button
-                  type="button"
-                  className="text-sm font-bold text-red-700 hover:underline"
-                  onClick={() => update('heroImageUrl', '')}
-                >
-                  Remove image
-                </button>
-                <span className="text-xs text-muted">Or paste an image URL:</span>
-                <input
-                  className="field flex-1 text-xs"
-                  type="url"
-                  placeholder="https://…"
-                  value={value.heroImageUrl?.startsWith('data:') ? '' : value.heroImageUrl || ''}
-                  onChange={(e) => update('heroImageUrl', e.target.value)}
+        {/* Home page photos — grouped like About page photos */}
+        <div className="rounded-xl border border-[#c4c6ce] bg-white p-5">
+          <p className="text-base font-bold text-ink">Home page photos</p>
+          <p className="mt-1 text-xs text-muted">Change the two photos displayed on the public home page. Saved with the &quot;Save Home page&quot; button below.</p>
+
+          {/* ① Hero / banner image */}
+          <div className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4">
+            <p className="text-sm font-semibold text-ink">① Hero image (main banner photo)</p>
+            <p className="mt-1 text-xs text-muted">Large background image shown at the top of the home page (PNG, JPEG, WebP — max 800 KB).</p>
+            <input
+              className="mt-3 block w-full text-sm text-muted file:mr-4 file:rounded-lg file:border-0 file:bg-navy file:px-4 file:py-2 file:text-sm file:font-bold file:text-white hover:file:bg-[#123755]"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={selectHeroImage}
+            />
+            {value.heroImageUrl ? (
+              <div className="mt-4">
+                <img
+                  className="h-36 w-full max-w-md rounded-lg object-cover shadow-sm"
+                  src={value.heroImageUrl}
+                  alt="Hero preview"
                 />
+                <div className="mt-2 flex items-center gap-3">
+                  <button type="button" className="text-sm font-bold text-red-700 hover:underline" onClick={() => update('heroImageUrl', '')}>Remove</button>
+                  <span className="text-xs text-muted">Or paste URL:</span>
+                  <input className="field flex-1 text-xs" type="url" placeholder="https://…" value={value.heroImageUrl?.startsWith('data:') ? '' : value.heroImageUrl || ''} onChange={(e) => update('heroImageUrl', e.target.value)} />
+                </div>
               </div>
-            </div>
-          )}
-          {!value.heroImageUrl && (
-            <div className="mt-3 flex items-center gap-2">
-              <span className="text-xs text-muted">Or paste an image URL:</span>
-              <input
-                className="field flex-1 text-xs"
-                type="url"
-                placeholder="https://…"
-                value={value.heroImageUrl || ''}
-                onChange={(e) => update('heroImageUrl', e.target.value)}
-              />
-            </div>
-          )}
+            ) : (
+              <div className="mt-3 flex items-center gap-2">
+                <span className="text-xs text-muted">Or paste URL:</span>
+                <input className="field flex-1 text-xs" type="url" placeholder="https://…" value={value.heroImageUrl || ''} onChange={(e) => update('heroImageUrl', e.target.value)} />
+              </div>
+            )}
+          </div>
+
+          {/* ② Commitment / organization photo */}
+          <div className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4">
+            <p className="text-sm font-semibold text-ink">② Our Commitment to Change photo</p>
+            <p className="mt-1 text-xs text-muted">Photo shown beside the &quot;Our Commitment to Change&quot; section on the home page (PNG, JPEG, WebP — max 800 KB).</p>
+            <input
+              className="mt-3 block w-full text-sm text-muted file:mr-4 file:rounded-lg file:border-0 file:bg-navy file:px-4 file:py-2 file:text-sm file:font-bold file:text-white hover:file:bg-[#123755]"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={selectCommitmentImage}
+            />
+            {value.commitmentImageUrl ? (
+              <div className="mt-4">
+                <img
+                  className="h-36 w-full max-w-md rounded-lg object-cover shadow-sm"
+                  src={value.commitmentImageUrl}
+                  alt="Commitment preview"
+                />
+                <div className="mt-2 flex items-center gap-3">
+                  <button type="button" className="text-sm font-bold text-red-700 hover:underline" onClick={() => update('commitmentImageUrl', '')}>Remove</button>
+                  <span className="text-xs text-muted">Or paste URL:</span>
+                  <input className="field flex-1 text-xs" type="url" placeholder="https://…" value={value.commitmentImageUrl?.startsWith('data:') ? '' : value.commitmentImageUrl || ''} onChange={(e) => update('commitmentImageUrl', e.target.value)} />
+                </div>
+              </div>
+            ) : (
+              <div className="mt-3 flex items-center gap-2">
+                <span className="text-xs text-muted">Or paste URL:</span>
+                <input className="field flex-1 text-xs" type="url" placeholder="https://…" value={value.commitmentImageUrl || ''} onChange={(e) => update('commitmentImageUrl', e.target.value)} />
+              </div>
+            )}
+          </div>
         </div>
 
-        {textFields.map(([key, label, type]) => (
+        {primaryFields.map(([key, label, type]) => (
           <label className="label block" key={key}>
             {label}
             {type === 'textarea'
@@ -623,22 +962,478 @@ function HomeContentEditor({ content }) {
   );
 }
 
+const defaultAdminPartners = [
+  { name: 'UNDP', imageUrl: '/partners/undp.svg', websiteUrl: 'https://www.undp.org' },
+  { name: 'UNICEF', imageUrl: '/partners/unicef.svg', websiteUrl: 'https://www.unicef.org' },
+  { name: 'World Bank Group', imageUrl: '/partners/worldbank.svg', websiteUrl: 'https://www.worldbank.org' },
+  { name: 'WHO', imageUrl: '/partners/who.svg', websiteUrl: 'https://www.who.int' },
+  { name: 'USAID', imageUrl: '/partners/usaid.svg', websiteUrl: 'https://www.usaid.gov' },
+  { name: 'European Union', imageUrl: '/partners/eu.svg', websiteUrl: 'https://european-union.europa.eu' }
+];
+
 function AboutEditor({ content }) {
-  const [value, setValue] = useState(content); const [notice, setNotice] = useState('');
-  useEffect(() => setValue(content), [content]);
-  const update = (key, nextValue) => setValue({ ...value, [key]: nextValue });
+  const [value, setValue] = useState(() => ({
+    ...content,
+    workLocationName: content?.workLocationName || 'wadajir- District',
+    workLocationAddress: content?.workLocationAddress || 'Mogadishu, Somalia',
+    workLocationDescription: content?.workLocationDescription || 'Active community support and field operations across Wadajir District, providing sustainable local development initiatives.',
+    workMapUrl: cleanMapInput(content?.workMapUrl) || 'https://www.openstreetmap.org/export/embed.html?bbox=45.270%2C1.995%2C45.340%2C2.040&layer=mapnik&marker=2.018%2C45.305',
+    partners: (content?.partners && content.partners.length > 0) ? content.partners : defaultAdminPartners,
+    partnersTitle: content?.partnersTitle || 'TRUSTED BY LEADING DEVELOPMENT ORGANIZATIONS'
+  }));
+  const [notice, setNotice] = useState('');
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setValue((v) => ({
+      ...content,
+      workLocationName: content?.workLocationName || v.workLocationName || 'wadajir- District',
+      workLocationAddress: content?.workLocationAddress || v.workLocationAddress || 'Mogadishu, Somalia',
+      workLocationDescription: content?.workLocationDescription || v.workLocationDescription || 'Active community support and field operations across Wadajir District, providing sustainable local development initiatives.',
+      workMapUrl: cleanMapInput(content?.workMapUrl) || v.workMapUrl || 'https://www.openstreetmap.org/export/embed.html?bbox=45.270%2C1.995%2C45.340%2C2.040&layer=mapnik&marker=2.018%2C45.305',
+      partners: (content?.partners && content.partners.length > 0) ? content.partners : (v.partners?.length > 0 ? v.partners : defaultAdminPartners),
+      partnersTitle: content?.partnersTitle || v.partnersTitle || 'TRUSTED BY LEADING DEVELOPMENT ORGANIZATIONS'
+    }));
+  }, [content]);
+  const update = (key, nextValue) => setValue((prev) => ({ ...prev, [key]: nextValue }));
+
+  // Team
   const team = value.team || [];
   const updateTeam = (index, key, nextValue) => update('team', team.map((member, memberIndex) => memberIndex === index ? { ...member, [key]: nextValue } : member));
-  const selectTeamImage = (index, event) => { const image = event.target.files?.[0]; if (!image) return; if (!['image/png', 'image/jpeg', 'image/webp'].includes(image.type) || image.size > 500 * 1024) { setNotice('Choose a PNG, JPEG, or WebP team photo smaller than 500 KB.'); event.target.value = ''; return; } const reader = new FileReader(); reader.onload = () => updateTeam(index, 'imageUrl', reader.result); reader.readAsDataURL(image); };
+  const selectTeamImage = (index, event) => {
+    const image = event.target.files?.[0];
+    if (!image) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(image.type) || image.size > 500 * 1024) {
+      setNotice('Choose a PNG, JPEG, or WebP team photo smaller than 500 KB.');
+      event.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => updateTeam(index, 'imageUrl', reader.result);
+    reader.readAsDataURL(image);
+  };
   const addTeamMember = () => update('team', [...team, { name: '', role: '', imageUrl: '' }]);
   const removeTeamMember = (index) => update('team', team.filter((_, memberIndex) => memberIndex !== index));
-  const save = async () => { try { await send('put', '/pages/about', { content: value }); setNotice('About page saved successfully.'); } catch (error) { setNotice(messageFor(error, 'Unable to save the About page.')); } };
+
+  // Trusted Organizations / Partners
+  const partners = value.partners || [];
+  const updatePartner = (index, key, nextValue) => update('partners', partners.map((p, i) => i === index ? { ...p, [key]: nextValue } : p));
+  const selectPartnerImage = (index, event) => {
+    const image = event.target.files?.[0];
+    if (!image) return;
+    if (!['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'].includes(image.type) || image.size > 800 * 1024) {
+      setNotice('Choose a PNG, JPEG, WebP, or SVG logo smaller than 800 KB.');
+      event.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => updatePartner(index, 'imageUrl', reader.result);
+    reader.readAsDataURL(image);
+  };
+  const addPartner = () => update('partners', [...partners, { name: '', imageUrl: '', websiteUrl: '' }]);
+  const removePartner = (index) => update('partners', partners.filter((_, i) => i !== index));
+
+  const selectStoryImage = (event) => {
+    const image = event.target.files?.[0];
+    if (!image) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(image.type) || image.size > 800 * 1024) {
+      setNotice('Choose a PNG, JPEG, or WebP photo smaller than 800 KB.');
+      event.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => update('storyImageUrl', reader.result);
+    reader.readAsDataURL(image);
+  };
+
+  const selectHeroImage = (event) => {
+    const image = event.target.files?.[0];
+    if (!image) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(image.type) || image.size > 800 * 1024) {
+      setNotice('Choose a PNG, JPEG, or WebP photo smaller than 800 KB.');
+      event.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => update('heroImageUrl', reader.result);
+    reader.readAsDataURL(image);
+  };
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await send('put', '/pages/about', { content: value });
+      setNotice('About page saved successfully.');
+    } catch (error) {
+      setNotice(messageFor(error, 'Unable to save the About page.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const fields = [['introduction', 'Introduction'], ['story', 'Our story'], ['mission', 'Mission'], ['vision', 'Vision'], ['accountability', 'Accountability'], ['services', 'Services'], ['approach', 'Approach']];
-  return <><h1 className="text-2xl font-extrabold">About content</h1><p className="mt-2 text-sm text-muted">Write the organization information and add team photos from your laptop.</p>
-    <div className="mt-6 max-w-3xl space-y-5">{fields.map(([key, label]) => <label className="label block" key={key}>{label}<textarea className="field" rows="5" value={value[key] || ''} onChange={(event) => update(key, event.target.value)} /></label>)}
-      <label className="label block">Core values <span className="font-normal text-muted">(one value per line)</span><textarea className="field" rows="5" value={(value.values || []).join('\n')} onChange={(event) => update('values', event.target.value.split('\n').map((item) => item.trim()).filter(Boolean))} /></label>
-      <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-bold">Where we work</h2><p className="mt-1 text-sm text-muted">Add the location or service area shown on the public About page.</p><div className="mt-5 grid gap-4 sm:grid-cols-2"><label className="label">Location name<input className="field" value={value.workLocationName || ''} onChange={(event) => update('workLocationName', event.target.value)} /></label><label className="label">Address or service area<input className="field" value={value.workLocationAddress || ''} onChange={(event) => update('workLocationAddress', event.target.value)} /></label></div><label className="label mt-4 block">Location description<textarea className="field" rows="4" value={value.workLocationDescription || ''} onChange={(event) => update('workLocationDescription', event.target.value)} /></label><label className="label mt-4 block">Google Maps embed URL <span className="font-normal text-muted">(optional)</span><input className="field" type="url" placeholder="https://www.google.com/maps/embed?..." value={value.workMapUrl || ''} onChange={(event) => update('workMapUrl', event.target.value)} /></label></section>
-      <section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex items-center justify-between"><div><h2 className="font-bold">Our Team</h2><p className="mt-1 text-sm text-muted">Add team photos directly from your laptop.</p></div><button className="btn border border-navy text-navy" type="button" onClick={addTeamMember}>Add team member</button></div><div className="mt-5 space-y-4">{team.map((member, index) => <div className="rounded-lg border border-slate-200 p-4" key={index}><div className="grid gap-3 sm:grid-cols-2"><label className="label">Name<input className="field" value={member.name || ''} onChange={(event) => updateTeam(index, 'name', event.target.value)} /></label><label className="label">Role<input className="field" value={member.role || ''} onChange={(event) => updateTeam(index, 'role', event.target.value)} /></label></div><div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4"><p className="text-sm font-bold text-ink">Team photo</p><p className="mt-1 text-xs text-muted">PNG, JPEG, or WebP from your laptop (maximum 500 KB).</p><input className="mt-3 block w-full text-sm text-muted file:mr-4 file:rounded-lg file:border-0 file:bg-navy file:px-4 file:py-2 file:text-sm file:font-bold file:text-white hover:file:bg-[#123755]" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => selectTeamImage(index, event)} />{member.imageUrl && <div className="mt-4"><img className="h-32 w-32 rounded-lg object-cover" src={member.imageUrl} alt={member.name || 'Selected team member'} /><button className="mt-2 block text-sm font-bold text-red-700" type="button" onClick={() => updateTeam(index, 'imageUrl', '')}>Remove photo</button></div>}</div><button className="mt-3 text-sm font-bold text-red-700" type="button" onClick={() => removeTeamMember(index)}>Remove member</button></div>)}{!team.length && <p className="text-sm text-muted">No team members added yet.</p>}</div></section>
-    </div>{notice && <div className="mt-4"><Notice error={notice.includes('Unable') || notice.includes('image')}>{notice}</Notice></div>}<button className="btn btn-primary mt-5" onClick={save}>Save About page</button></>;
+
+  return (
+    <>
+      <h1 className="text-2xl font-extrabold">About content</h1>
+      <p className="mt-2 text-sm text-muted">Manage organization photos, partner logos, and public About page content.</p>
+
+      <div className="mt-6 max-w-3xl space-y-5">
+        {/* About page images — hero banner & Our story */}
+        <div className="rounded-xl border border-[#c4c6ce] bg-white p-5">
+          <p className="text-base font-bold text-ink">About page photos</p>
+          <p className="mt-1 text-xs text-muted">Change the two photos shown on the public About page.</p>
+
+          {/* Hero / banner image */}
+          <div className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4">
+            <p className="text-sm font-semibold text-ink">① About page banner photo</p>
+            <p className="mt-1 text-xs text-muted">Large background photo shown at the top of the About page (PNG, JPEG, WebP — max 800 KB).</p>
+            <input
+              className="mt-3 block w-full text-sm text-muted file:mr-4 file:rounded-lg file:border-0 file:bg-navy file:px-4 file:py-2 file:text-sm file:font-bold file:text-white hover:file:bg-[#123755]"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={selectHeroImage}
+            />
+            {value.heroImageUrl && (
+              <div className="mt-4">
+                <img
+                  className="h-40 w-full max-w-md rounded-lg object-cover shadow-sm"
+                  src={value.heroImageUrl}
+                  alt="Banner preview"
+                />
+                <div className="mt-2 flex items-center gap-4">
+                  <button
+                    type="button"
+                    className="text-sm font-bold text-red-700 hover:underline"
+                    onClick={() => update('heroImageUrl', '')}
+                  >
+                    Remove photo
+                  </button>
+                  <span className="text-xs text-muted">Or paste image URL:</span>
+                  <input
+                    className="field flex-1 text-xs"
+                    type="url"
+                    placeholder="https://…"
+                    value={value.heroImageUrl?.startsWith('data:') ? '' : value.heroImageUrl || ''}
+                    onChange={(e) => update('heroImageUrl', e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+            {!value.heroImageUrl && (
+              <div className="mt-3 flex items-center gap-2">
+                <span className="text-xs text-muted">Or paste image URL:</span>
+                <input
+                  className="field flex-1 text-xs"
+                  type="url"
+                  placeholder="https://…"
+                  value={value.heroImageUrl || ''}
+                  onChange={(e) => update('heroImageUrl', e.target.value)}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Our story image */}
+          <div className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4">
+            <p className="text-sm font-semibold text-ink">② Our story photo</p>
+            <p className="mt-1 text-xs text-muted">Photo shown beside the &quot;Our story&quot; text block on the About page (PNG, JPEG, WebP — max 800 KB).</p>
+            <input
+              className="mt-3 block w-full text-sm text-muted file:mr-4 file:rounded-lg file:border-0 file:bg-navy file:px-4 file:py-2 file:text-sm file:font-bold file:text-white hover:file:bg-[#123755]"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={selectStoryImage}
+            />
+            {value.storyImageUrl && (
+              <div className="mt-4">
+                <img
+                  className="h-40 w-full max-w-md rounded-lg object-cover shadow-sm"
+                  src={value.storyImageUrl}
+                  alt="Our story preview"
+                />
+                <div className="mt-2 flex items-center gap-4">
+                  <button
+                    type="button"
+                    className="text-sm font-bold text-red-700 hover:underline"
+                    onClick={() => update('storyImageUrl', '')}
+                  >
+                    Remove photo
+                  </button>
+                  <span className="text-xs text-muted">Or paste image URL:</span>
+                  <input
+                    className="field flex-1 text-xs"
+                    type="url"
+                    placeholder="https://…"
+                    value={value.storyImageUrl?.startsWith('data:') ? '' : value.storyImageUrl || ''}
+                    onChange={(e) => update('storyImageUrl', e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+            {!value.storyImageUrl && (
+              <div className="mt-3 flex items-center gap-2">
+                <span className="text-xs text-muted">Or paste image URL:</span>
+                <input
+                  className="field flex-1 text-xs"
+                  type="url"
+                  placeholder="https://…"
+                  value={value.storyImageUrl || ''}
+                  onChange={(e) => update('storyImageUrl', e.target.value)}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {fields.map(([key, label]) => (
+          <label className="label block" key={key}>
+            {label}
+            <textarea className="field" rows="5" value={value[key] || ''} onChange={(event) => update(key, event.target.value)} />
+          </label>
+        ))}
+
+        <label className="label block">
+          Core values <span className="font-normal text-muted">(one value per line)</span>
+          <textarea className="field" rows="5" value={(value.values || []).join('\n')} onChange={(event) => update('values', event.target.value.split('\n').map((item) => item.trim()).filter(Boolean))} />
+        </label>
+
+        {/* Where we work */}
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-bold">Where we work</h2>
+              <p className="mt-1 text-sm text-muted">Add the location or service area shown on the public About page.</p>
+            </div>
+            <button
+              type="button"
+              className="btn border border-slate-300 text-xs text-[#002b5b] hover:bg-slate-50"
+              onClick={() => {
+                update('workLocationName', 'wadajir- District');
+                update('workLocationAddress', 'Mogadishu, Somalia');
+                update('workLocationDescription', 'Active community support and field operations across Wadajir District, providing sustainable local development initiatives.');
+                update('workMapUrl', 'https://www.openstreetmap.org/export/embed.html?bbox=45.270%2C1.995%2C45.340%2C2.040&layer=mapnik&marker=2.018%2C45.305');
+              }}
+            >
+              📍 Reset Wadajir defaults
+            </button>
+          </div>
+          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+            <label className="label">
+              Location name
+              <input className="field" placeholder="wadajir- District" value={value.workLocationName ?? ''} onChange={(event) => update('workLocationName', event.target.value)} />
+            </label>
+            <label className="label">
+              Address or service area
+              <input className="field" placeholder="Mogadishu, Somalia" value={value.workLocationAddress ?? ''} onChange={(event) => update('workLocationAddress', event.target.value)} />
+            </label>
+          </div>
+          <label className="label mt-4 block">
+            Location description
+            <textarea
+              className="field"
+              rows="3"
+              placeholder="Active community support and field operations across Wadajir District..."
+              value={value.workLocationDescription ?? ''}
+              onChange={(event) => update('workLocationDescription', event.target.value)}
+            />
+          </label>
+          <label className="label mt-4 block">
+            Google Maps link or embed code <span className="font-normal text-muted">(paste Google Maps embed, &lt;iframe&gt;, or link)</span>
+            <input
+              className="field text-xs"
+              type="text"
+              placeholder="Paste Google Maps embed code, URL, or leave blank to use automatic Wadajir map"
+              value={value.workMapUrl || ''}
+              onChange={(event) => update('workMapUrl', cleanMapInput(event.target.value))}
+            />
+          </label>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted">You can paste a Google Maps embed URL, the full &lt;iframe&gt; code from Google Maps &quot;Share &gt; Embed a map&quot;, or leave it blank to auto-show Wadajir.</p>
+            <a
+              href={getGoogleMapsExternalUrl(value.workMapUrl, value.workLocationAddress, value.workLocationName)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center text-xs font-bold text-green hover:underline"
+            >
+              Verify location on Google Maps ↗
+            </a>
+          </div>
+          {/* Live map preview */}
+          <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-100/90 px-4 py-2">
+              <span className="text-xs font-bold text-slate-700">Map Preview (Interactive)</span>
+              <span className="text-[11px] text-slate-500">Live preview of the map on your public website</span>
+            </div>
+            <iframe
+              className="h-64 w-full border-0"
+              src={resolveMapEmbedUrl(value.workMapUrl, value.workLocationAddress, value.workLocationName)}
+              title="Admin map preview"
+              loading="lazy"
+            />
+          </div>
+        </section>
+
+        {/* Team */}
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="font-bold">Our Team</h2>
+              <p className="mt-1 text-sm text-muted">Add team photos directly from your laptop.</p>
+            </div>
+            <button className="btn border border-navy text-navy" type="button" onClick={addTeamMember}>Add team member</button>
+          </div>
+          <div className="mt-5 space-y-4">
+            {team.map((member, index) => (
+              <div className="rounded-lg border border-slate-200 p-4" key={index}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="label">
+                    Name
+                    <input className="field" value={member.name || ''} onChange={(event) => updateTeam(index, 'name', event.target.value)} />
+                  </label>
+                  <label className="label">
+                    Role
+                    <input className="field" value={member.role || ''} onChange={(event) => updateTeam(index, 'role', event.target.value)} />
+                  </label>
+                </div>
+                <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4">
+                  <p className="text-sm font-bold text-ink">Team photo</p>
+                  <p className="mt-1 text-xs text-muted">PNG, JPEG, or WebP from your laptop (maximum 500 KB).</p>
+                  <input className="mt-3 block w-full text-sm text-muted file:mr-4 file:rounded-lg file:border-0 file:bg-navy file:px-4 file:py-2 file:text-sm file:font-bold file:text-white hover:file:bg-[#123755]" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => selectTeamImage(index, event)} />
+                  {member.imageUrl && (
+                    <div className="mt-4">
+                      <img className="h-32 w-32 rounded-lg object-cover" src={member.imageUrl} alt={member.name || 'Selected team member'} />
+                      <button className="mt-2 block text-sm font-bold text-red-700" type="button" onClick={() => updateTeam(index, 'imageUrl', '')}>Remove photo</button>
+                    </div>
+                  )}
+                </div>
+                <button className="mt-3 text-sm font-bold text-red-700" type="button" onClick={() => removeTeamMember(index)}>Remove member</button>
+              </div>
+            ))}
+            {!team.length && <p className="text-sm text-muted">No team members added yet.</p>}
+          </div>
+        </section>
+
+        {/* Trusted by Leading Development Organizations - Last Section */}
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-bold">Trusted by Leading Development Organizations</h2>
+              <p className="mt-1 text-sm text-muted">Add logos and names of partner organizations and agencies related to your organization.</p>
+            </div>
+            <button className="btn border border-navy text-navy shrink-0" type="button" onClick={addPartner}>
+              Add organization
+            </button>
+          </div>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <label className="label">
+              Section title
+              <input
+                className="field"
+                placeholder="TRUSTED BY LEADING DEVELOPMENT ORGANIZATIONS"
+                value={value.partnersTitle ?? 'TRUSTED BY LEADING DEVELOPMENT ORGANIZATIONS'}
+                onChange={(e) => update('partnersTitle', e.target.value)}
+              />
+            </label>
+            <label className="label">
+              Subtitle / Description <span className="font-normal text-muted">(optional)</span>
+              <input
+                className="field"
+                placeholder="Proudly collaborating with national and international development partners"
+                value={value.partnersDescription || ''}
+                onChange={(e) => update('partnersDescription', e.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className="mt-5 space-y-4">
+            {partners.map((partner, index) => (
+              <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-4" key={index}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="label">
+                    Organization name
+                    <input
+                      className="field"
+                      placeholder="e.g. UNHCR, UNICEF, World Bank"
+                      value={partner.name || ''}
+                      onChange={(event) => updatePartner(index, 'name', event.target.value)}
+                    />
+                  </label>
+                  <label className="label">
+                    Website link <span className="font-normal text-muted">(optional)</span>
+                    <input
+                      className="field"
+                      type="url"
+                      placeholder="https://..."
+                      value={partner.websiteUrl || ''}
+                      onChange={(event) => updatePartner(index, 'websiteUrl', event.target.value)}
+                    />
+                  </label>
+                </div>
+
+                <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-white p-4">
+                  <p className="text-sm font-bold text-ink">Organization logo / image</p>
+                  <p className="mt-1 text-xs text-muted">Upload a PNG, JPEG, WebP, or SVG from your laptop (maximum 800 KB).</p>
+                  <input
+                    className="mt-3 block w-full text-sm text-muted file:mr-4 file:rounded-lg file:border-0 file:bg-navy file:px-4 file:py-2 file:text-sm file:font-bold file:text-white hover:file:bg-[#123755]"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                    onChange={(event) => selectPartnerImage(index, event)}
+                  />
+                  {partner.imageUrl && (
+                    <div className="mt-4 flex items-center gap-4">
+                      <div className="grid h-20 w-32 place-items-center rounded-lg border border-slate-200 bg-white p-2">
+                        <img
+                          className="max-h-full max-w-full object-contain"
+                          src={partner.imageUrl}
+                          alt={partner.name || 'Organization logo preview'}
+                        />
+                      </div>
+                      <button
+                        className="text-sm font-bold text-red-700 hover:underline"
+                        type="button"
+                        onClick={() => updatePartner(index, 'imageUrl', '')}
+                      >
+                        Remove logo
+                      </button>
+                    </div>
+                  )}
+                  {!partner.imageUrl && (
+                    <div className="mt-3 flex items-center gap-2">
+                      <span className="text-xs text-muted">Or paste logo URL:</span>
+                      <input
+                        className="field flex-1 text-xs"
+                        type="url"
+                        placeholder="https://…/logo.png"
+                        value={partner.imageUrl || ''}
+                        onChange={(e) => updatePartner(index, 'imageUrl', e.target.value)}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  className="mt-3 text-sm font-bold text-red-700 hover:underline"
+                  type="button"
+                  onClick={() => removePartner(index)}
+                >
+                  Remove organization
+                </button>
+              </div>
+            ))}
+            {!partners.length && (
+              <p className="text-sm text-muted">
+                No partner organizations added yet. Click &quot;Add organization&quot; to upload your partner logos.
+              </p>
+            )}
+          </div>
+        </section>
+      </div>
+
+      {notice && <div className="mt-4"><Notice error={notice.includes('Unable') || notice.includes('image')}>{notice}</Notice></div>}
+      <button className="btn btn-primary mt-5" onClick={save} disabled={saving}>
+        {saving ? 'Saving…' : 'Save About page'}
+      </button>
+    </>
+  );
 }
 function SimpleEditor({ title, data, endpoint, fields, page }) { const [value, setValue] = useState(data); const [notice, setNotice] = useState(''); useEffect(() => setValue(data), [data]); const save = async () => { try { await send('put', endpoint, page ? { content: value } : value); setNotice('Saved successfully.'); } catch (e) { setNotice(messageFor(e, 'Unable to save changes.')); } }; return <><h1 className="text-2xl font-extrabold">{title}</h1><div className="mt-6 max-w-3xl space-y-4">{fields ? fields.map((key) => <label className="label block" key={key}>{key}<textarea className="field" rows={key === 'footerText' ? 3 : 1} value={value[key] || ''} onChange={(e) => setValue({ ...value, [key]: e.target.value })} /></label>) : <label className="label block">Content JSON<textarea className="field font-mono text-xs" rows="18" value={JSON.stringify(value, null, 2)} onChange={(e) => { try { setValue(JSON.parse(e.target.value)); setNotice(''); } catch { setNotice('JSON is not valid yet.'); } }} /></label>}</div>{notice && <div className="mt-4"><Notice error={notice.includes('Unable') || notice.includes('not valid')}>{notice}</Notice></div>}<button className="btn btn-primary mt-5" onClick={save} disabled={notice.includes('not valid')}>Save changes</button></>; }

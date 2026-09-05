@@ -5,7 +5,7 @@ export const User = mongoose.model('User', new mongoose.Schema({
   name: { type: String, trim: true, required: true }, imageUrl: { type: String, trim: true, default: '' }, email: { type: String, lowercase: true, trim: true, unique: true, required: true }, passwordHash: { type: String, required: true, select: false }, role: { type: String, enum: ['admin'], default: 'admin' }
 }, { timestamps: true }));
 export const Service = mongoose.model('Service', new mongoose.Schema({
-  title: { type: String, required: true, trim: true }, slug: { type: String, required: true, unique: true, lowercase: true, trim: true }, shortDescription: { type: String, required: true }, description: { type: String, required: true }, ...image, status: { type: String, enum: ['draft', 'published'], default: 'draft', index: true }
+  title: { type: String, required: true, trim: true }, slug: { type: String, required: true, unique: true, lowercase: true, trim: true }, shortDescription: { type: String, required: true, trim: true }, description: { type: String, required: true, trim: true }, imageUrl: { type: String, required: true, trim: true }, status: { type: String, enum: ['draft', 'published'], default: 'draft', index: true }
 }, { timestamps: true }));
 export const Project = mongoose.model('Project', new mongoose.Schema({
   title: { type: String, required: true, trim: true }, slug: { type: String, required: true, unique: true, lowercase: true, trim: true }, description: { type: String, required: true }, ...image, location: { type: String, required: true }, date: { type: Date, required: true }, status: { type: String, enum: ['draft', 'published'], default: 'draft', index: true }

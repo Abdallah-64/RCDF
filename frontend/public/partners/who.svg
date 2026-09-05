@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 60" width="200" height="60">
+  <rect width="200" height="60" rx="8" fill="transparent"/>
+  <!-- WHO staff & serpent badge -->
+  <g transform="translate(15, 12)">
+    <circle cx="18" cy="18" r="16" fill="#008dc9"/>
+    <!-- rod -->
+    <line x1="18" y1="6" x2="18" y2="30" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+    <!-- serpent coiled -->
+    <path d="M14 10c4 0 6 3 4 6s-6 3-4 6 6 3 4 6" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>
+  </g>
+  <!-- Text -->
+  <text x="60" y="32" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-weight="900" font-size="20" fill="#008dc9" letter-spacing="1">WHO</text>
+  <text x="61" y="44" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-weight="600" font-size="7.5" fill="#556987" letter-spacing="0.3">World Health Organization</text>
+</svg>

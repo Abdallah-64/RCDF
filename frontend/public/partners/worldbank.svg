@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 60" width="200" height="60">
+  <rect width="200" height="60" rx="8" fill="transparent"/>
+  <!-- World Bank twin spheres -->
+  <g transform="translate(14, 13)">
+    <circle cx="16" cy="17" r="14" fill="#002244"/>
+    <path d="M5 17h22 M16 6c3 3 5 7 5 11s-2 8-5 11 M16 6c-3 3-5 7-5 11s2 8 5 11" fill="none" stroke="#ffffff" stroke-width="1.2"/>
+    <circle cx="26" cy="17" r="10" fill="#0072bc" opacity="0.85"/>
+    <path d="M18 17h16 M26 9c2 2 3.5 5 3.5 8s-1.5 6-3.5 8" fill="none" stroke="#ffffff" stroke-width="1"/>
+  </g>
+  <!-- Text -->
+  <text x="64" y="29" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-weight="800" font-size="14" fill="#002244" letter-spacing="0.5">WORLD BANK</text>
+  <text x="64" y="44" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-weight="700" font-size="11" fill="#0072bc" letter-spacing="1.5">GROUP</text>
+</svg>

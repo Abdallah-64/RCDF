@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 60" width="200" height="60">
+  <rect width="200" height="60" rx="8" fill="transparent"/>
+  <!-- stylized globe olive wreath circle -->
+  <circle cx="34" cy="30" r="17" fill="#1cabe2"/>
+  <circle cx="34" cy="30" r="12" fill="#ffffff"/>
+  <!-- mother child silhouette -->
+  <circle cx="31" cy="25" r="3.5" fill="#1cabe2"/>
+  <path d="M26 36c0-3.5 2.5-6 6-6s4.5 1.5 5 4" fill="none" stroke="#1cabe2" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="39" cy="27" r="2.5" fill="#1cabe2"/>
+  <path d="M37 36c0-2.5 1.5-4 4-4" fill="none" stroke="#1cabe2" stroke-width="2" stroke-linecap="round"/>
+  <!-- Text -->
+  <text x="64" y="36" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-weight="800" font-size="22" fill="#1cabe2" letter-spacing="-0.5">unicef</text>
+  <text x="65" y="47" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-weight="600" font-size="7" fill="#556987" letter-spacing="0.5">FOR EVERY CHILD</text>
+</svg>

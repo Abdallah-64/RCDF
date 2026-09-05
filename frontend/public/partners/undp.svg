@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 60" width="200" height="60">
+  <rect width="200" height="60" rx="8" fill="transparent"/>
+  <rect x="15" y="10" width="38" height="40" rx="4" fill="#006eb5"/>
+  <!-- stylized globe lines inside blue box -->
+  <circle cx="34" cy="30" r="14" fill="none" stroke="#ffffff" stroke-width="2"/>
+  <path d="M20 30h28 M34 16c4 4 6 9 6 14s-2 10-6 14 M34 16c-4 4-6 9-6 14s2 10 6 14" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+  <!-- Text -->
+  <text x="64" y="34" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-weight="900" font-size="22" fill="#006eb5" letter-spacing="1">UNDP</text>
+  <text x="65" y="46" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-weight="600" font-size="7" fill="#556987" letter-spacing="0.5">DEVELOPMENT PROGRAMME</text>
+</svg>
