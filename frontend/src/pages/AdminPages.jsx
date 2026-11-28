@@ -25,13 +25,24 @@ const menu = [
   ['/admin/settings', Settings, 'Site settings']
 ];
 const messageFor = (error, fallback) => {
-  const response = error.response?.data;
+  const response = error?.response?.data;
   const fieldErrors = response?.errors?.fieldErrors;
   const details = fieldErrors && Object.entries(fieldErrors)
     .flatMap(([field, messages]) => messages?.map((message) => `${field}: ${message}`) || [])
     .join(' ');
 
-  return details || response?.message || error?.message || fallback;
+  if (details) return details;
+  if (response?.message) return response.message;
+  if (typeof response === 'string' && response.trim().length > 0 && !response.includes('<!DOCTYPE')) {
+    return response.trim();
+  }
+  if (error?.response?.status === 413) {
+    return 'The file or image is too large. Please use smaller files.';
+  }
+  if (error?.response?.status === 500) {
+    return response?.message || 'Server error. Please verify the backend API is running and connected to MongoDB.';
+  }
+  return error?.message || fallback;
 };
 
 function AdminLayout({ children }) {

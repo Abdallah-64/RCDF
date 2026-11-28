@@ -16,9 +16,31 @@ export const services = resourceController(Service, serviceSchema, 'title'); exp
 export async function statistics(req, res, next) { try { const data = await Statistic.find().sort('order'); res.json({ success: true, data }); } catch (error) { next(error); } }
 export async function saveStatistics(req, res, next) { try { if (!Array.isArray(req.body)) return res.status(400).json({ success: false, message: 'Statistics must be a list.' }); await Statistic.deleteMany({}); const data = await Statistic.insertMany(req.body.map((item, order) => ({ value: String(item.value || '').slice(0, 30), label: String(item.label || '').slice(0, 80), icon: String(item.icon || 'Heart').slice(0, 40), order }))); res.json({ success: true, data }); } catch (error) { next(error); } }
 export async function getPage(req, res, next) { try { const data = await Page.findOne({ key: req.params.key }); res.json({ success: true, data: data || { key: req.params.key, content: {} } }); } catch (error) { next(error); } }
-export async function savePage(req, res, next) { try { const data = await Page.findOneAndUpdate({ key: req.params.key }, { content: req.body.content }, { upsert: true, new: true, runValidators: true }); res.json({ success: true, data }); } catch (error) { next(error); } }
+export async function savePage(req, res, next) {
+  try {
+    const content = req.body?.content !== undefined ? req.body.content : (req.body || {});
+    const data = await Page.findOneAndUpdate(
+      { key: req.params.key },
+      { content },
+      { upsert: true, new: true, runValidators: true }
+    );
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
 export async function getSettings(req, res, next) { try { const data = await SiteSetting.findOne(); res.json({ success: true, data: data || {} }); } catch (error) { next(error); } }
-export async function saveSettings(req, res, next) { try { const fields = ['organizationName','logoUrl','email','phone','address','facebook','instagram','twitter','linkedin','footerText']; const clean = Object.fromEntries(fields.map((field) => [field, typeof req.body[field] === 'string' ? req.body[field].trim() : ''])); const data = await SiteSetting.findOneAndUpdate({}, clean, { upsert: true, new: true }); res.json({ success: true, data }); } catch (error) { next(error); } }
+export async function saveSettings(req, res, next) {
+  try {
+    const body = req.body || {};
+    const fields = ['organizationName','logoUrl','email','phone','address','facebook','instagram','twitter','linkedin','footerText'];
+    const clean = Object.fromEntries(fields.map((field) => [field, typeof body[field] === 'string' ? body[field].trim() : '']));
+    const data = await SiteSetting.findOneAndUpdate({}, clean, { upsert: true, new: true });
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
 export async function submitContact(req, res, next) { try { const data = contactSchema.parse(req.body); await ContactMessage.create(data); res.status(201).json({ success: true, message: 'Thank you. Your message has been sent.' }); } catch (error) { next(error); } }
 export async function messages(req, res, next) { try { const data = await ContactMessage.find().sort('-createdAt'); res.json({ success: true, data }); } catch (error) { next(error); } }
 export async function markMessage(req, res, next) { try { const isRead = req.body && typeof req.body.isRead !== 'undefined' ? Boolean(req.body.isRead) : true; const data = await ContactMessage.findByIdAndUpdate(req.params.id, { isRead }, { new: true }); if (!data) return res.status(404).json({ success: false, message: 'Message not found.' }); res.json({ success: true, data }); } catch (error) { next(error); } }

@@ -281,7 +281,7 @@ export function Contact() {
           .flatMap(([, msgs]) => msgs || [])
           .join(' ')
       : null;
-    return details || data?.message || null;
+    return details || data?.message || (err.response?.status === 500 ? 'The server encountered an error. Please ensure the backend is running and connected.' : null);
   };
 
   const submit = async (event) => {

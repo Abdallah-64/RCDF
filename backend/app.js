@@ -49,8 +49,9 @@ app.use(
   })
 );
 
-// Allows a carefully limited image data URL from the admin service form.
-app.use(express.json({ limit: '2mb' }));
+// Allows uploading image data URLs from forms without hitting payload size limits
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.use(mongoSanitize());
 if (process.env.NODE_ENV !== 'test') app.use(morgan('tiny'));
 

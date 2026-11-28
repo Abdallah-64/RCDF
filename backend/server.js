@@ -1,6 +1,10 @@
 import dotenv from 'dotenv';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-// The project .env must win over unrelated system-level environment values.
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+// Explicitly load backend/.env, then fallback to root .env
+dotenv.config({ path: path.join(currentDir, '.env'), override: true });
 dotenv.config({ override: true });
 
 const insecureSecrets = new Set(['replace_with_a_long_random_secret_at_least_32_characters', 'change-this-before-seeding']);
